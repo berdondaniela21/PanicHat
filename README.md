@@ -1,1 +1,3 @@
 # PanicHat
+
+# How it Works:
