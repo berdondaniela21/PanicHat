@@ -1,5 +1,5 @@
 <?php
-// Live monitoring (home screen for admins and supervisors).
+// live monitor page (ito yung home page ng admins at supervisors)
 require __DIR__ . '/includes/bootstrap.php';
 $me = require_login('admin', 'supervisor');
 
@@ -12,7 +12,7 @@ function initials(string $name): string
     return mb_strtoupper(mb_substr($out, 0, 2));
 }
 
-/** Position (in % of the map) for a worker's location, or null if it can't be drawn. */
+/** saan ilalagay yung worker sa map (in %), or null pag hindi kaya ipakita */
 function map_position(array $loc, array &$stack): ?array
 {
     if ($loc['source'] === 'ble' && $loc['beacon_x'] !== null) {

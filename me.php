@@ -1,5 +1,5 @@
 <?php
-// Technician: own hat connection, battery, last location update and assigned area.
+// para sa technicians: connection ng hat mo, battery, last location, at area kung saan ka naka-assign
 require __DIR__ . '/includes/bootstrap.php';
 $me = require_login('technician');
 $workerId = val('SELECT id FROM workers WHERE user_id = ?', [$me['id']]);

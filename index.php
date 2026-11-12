@@ -1,4 +1,4 @@
 <?php
-require __DIR__ . '/include/bootstrap.php';
+require __DIR__ . '/includes/bootstrap.php';
 $me = require_login();
-redirect(in_array($me['role'], STAFF, true) ? 'monitor.php': 'me.php');
+redirect(in_array($me['role'], STAFF, true) ? 'monitor.php' : 'me.php');
