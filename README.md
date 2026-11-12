@@ -1,8 +1,5 @@
 # PanicHat
 
-<<<<<<< HEAD
-# How it works:
-=======
 # How it Works:
 
 # For 'MySQL' tab in phpMyAdmin
@@ -261,4 +258,7 @@ CREATE TABLE IF NOT EXISTS `sim_hats` (
   `last_sent` datetime DEFAULT NULL,
   PRIMARY KEY (`device_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
->>>>>>> 9e3e03904fe3ce3dbd095762bf9d0fac8964f48c
+
+# Instructions:
+- I slid some 'database.sql' file sa folder, just copy na lang po yung loob nun. Thank You!!!
+
