@@ -63,7 +63,7 @@ require __DIR__ . '/includes/header.php';
       <?php else: ?><input type="text" id="username" name="username" value="<?= h($f['username']) ?>" required><?php endif; ?></div>
     <div><label for="role">Role</label>
       <select id="role" name="role">
-        <option value="supervisor" <?= $f['role'] !== 'admin' ? 'selected' : '' ?>>Supervisor - monitors workers, handles alerts</option>
+        <option value="supervisor" <?= $f['role'] !== 'admin' ? 'selected' : '' ?>>Supervisor - monitors hats, handles alerts</option>
         <option value="admin" <?= $f['role'] === 'admin' ? 'selected' : '' ?>>Admin - full control</option>
       </select></div>
     <div><label for="password"><?= $target ? 'Reset password (leave blank to keep)' : 'Temporary password (8+ characters)' ?></label>

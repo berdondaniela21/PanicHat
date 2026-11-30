@@ -29,7 +29,6 @@ require __DIR__ . '/includes/header.php';
   <h1>Supervisor &amp; admin accounts</h1>
   <a class="btn primary" href="<?= url('user_form.php') ?>">New account</a>
 </div>
-<p class="muted">Technician logins are managed on the <a href="<?= url('workers.php') ?>">Workers</a> page.</p>
 <div class="panel tablewrap">
   <table>
     <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Created</th><th></th></tr></thead>

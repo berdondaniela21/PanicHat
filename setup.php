@@ -17,7 +17,7 @@ if (is_post()) {
     if (input('mode') === 'demo') {
         seed_demo();
         set_setting('gateway_key', bin2hex(random_bytes(16)));
-        flash('Demo data loaded. Log in as admin / admin1234, supervisor / super1234 or tech1 / tech1234.');
+        flash('Demo data loaded. Log in as admin / admin1234, or supervisor / super1234.');
         redirect('login.php');
     }
     $name = input('name');
@@ -57,11 +57,10 @@ require __DIR__ . '/includes/header.php';
   <form class="panel" method="post">
     <?= csrf_field() ?>
     <h2>Or load demo data</h2>
-    <p class="muted small">Creates demo accounts, 4 workers with hats and 6 BLE beacons, so you can try it with the Simulator.</p>
+    <p class="muted small">Creates demo accounts and 4 hats, so you can look around the site.</p>
     <table class="small">
       <tr><th>Login</th><th>Password</th><th>Role</th></tr>
       <?php foreach (DEMO_USERS as [$u, , $r, $p]): ?><tr><td class="mono"><?= h($u) ?></td><td class="mono"><?= h($p) ?></td><td><?= h($r) ?></td></tr><?php endforeach; ?>
-      <tr><td class="mono">tech1 … tech4</td><td class="mono">tech1234</td><td>technician</td></tr>
     </table>
     <p><button class="btn" name="mode" value="demo">Load demo data</button></p>
   </form>
