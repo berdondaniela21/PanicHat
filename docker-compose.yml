@@ -1,0 +1,40 @@
+# One command: docker compose up --build   ->   http://localhost:8080   (admin / admin1234)
+services:
+  web:
+    build: .
+    ports: ["8080:80"]
+    environment:
+      DB_HOST: db
+      DB_NAME: panic_hat
+      DB_USER: panic
+      DB_PASS: panic
+      BASE_URL: ""
+      AUTO_DEMO: "true"          # loads demo accounts/workers the first time
+      SIM_ENABLED: "true"        # fake-hat simulator for admins
+      APP_TIMEZONE: Asia/Singapore
+      # C3 gateway on the PanicHat Wi-Fi. Unreachable in Codespaces, which is fine: the simulator still works.
+      # Set C3_URL= (empty) in a .env file to switch the gateway link off completely.
+      C3_URL: ${C3_URL-http://192.168.4.1}
+    volumes:
+      - .:/var/www/html            # edit files and refresh; no rebuild needed
+    command: sh -c "mkdir -p uploads backups && chmod -R a+rwX uploads backups && apache2-foreground"
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: panic_hat
+      MYSQL_USER: panic
+      MYSQL_PASSWORD: panic
+      TZ: Asia/Singapore
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./database.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  dbdata:

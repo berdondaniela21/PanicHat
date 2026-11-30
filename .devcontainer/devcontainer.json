@@ -1,0 +1,9 @@
+{
+  "name": "PanicHat",
+  "dockerComposeFile": ["../docker-compose.yml"],
+  "service": "web",
+  "workspaceFolder": "/var/www/html",
+  "forwardPorts": [8080],
+  "portsAttributes": { "8080": { "label": "PanicHat site", "onAutoForward": "openBrowser" } },
+  "shutdownAction": "stopCompose"
+}

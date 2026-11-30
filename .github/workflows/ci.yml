@@ -1,0 +1,21 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax check
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q php-cli
+          find . -name '*.php' -print0 | xargs -0 -n1 php -l | grep -v '^No syntax errors' || true
+          ! (find . -name '*.php' -print0 | xargs -0 -n1 php -l 2>&1 | grep -q 'Parse error')
+      - name: Start with Docker Compose
+        run: C3_URL= docker compose up -d --build
+      - name: Wait for the login page and check demo data
+        run: |
+          for i in $(seq 1 40); do curl -fs http://localhost:8080/login.php >/dev/null && break; sleep 3; done
+          curl -fs http://localhost:8080/login.php | grep -q "Log in"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs

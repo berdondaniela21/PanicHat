@@ -1,0 +1,6 @@
+uploads/*
+!uploads/.htaccess
+backups/*
+!backups/.htaccess
+.env
+*.sqlite
