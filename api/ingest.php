@@ -1,25 +1,19 @@
 <?php
-// Gateway over Wi-Fi: the ESP32 gateway POSTs each received line here.
-//   POST /PanicHat/api/ingest.php
-//   Header: X-Gateway-Key: <key from Settings -> Gateway>
-//   Body:   one or more gateway lines (see PROTOCOL.md), newline separated
-// Every hat message is still checked for its own signature and replay counter.
-require_once __DIR__ . '/../config.php';
-date_default_timezone_set(APP_TIMEZONE);
-require_once __DIR__ . '/../includes/db.php';
-require_once __DIR__ . '/../includes/helpers.php';
-require_once __DIR__ . '/../includes/alerts.php';
-require_once __DIR__ . '/../includes/ingest.php';
+// Technician: "I'm OK" on their own active alert.
+require __DIR__ . '/../includes/bootstrap.php';
+$me = require_login('technician');
+if (!is_post()) json_out(['error' => 'POST required'], 405);
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_out(['error' => 'POST required'], 405);
-$key = settings()['gateway_key'];
-if (!$key || !hash_equals($key, $_SERVER['HTTP_X_GATEWAY_KEY'] ?? '')) {
-    json_out(['error' => 'Bad gateway key'], 403);
+$data = json_decode(file_get_contents('php://input'), true) ?: [];
+$a = get_alert((int)($data['id'] ?? 0));
+if (!$a || (int)$a['worker_user_id'] !== (int)$me['id']) {
+    json_out(['error' => 'Alert not found'], 404);  // never reveal other workers' alerts
 }
-$results = [];
-foreach (preg_split('/\r?\n/', file_get_contents('php://input')) as $line) {
-    if (trim($line) !== '') {
-        $results[] = process_line($line, 'http:' . ($_SERVER['REMOTE_ADDR'] ?? '?'));
-    }
+if (!in_array($a['status'], ACTIVE_STATUSES, true)) {
+    json_out(['error' => 'This alert is already closed.'], 409);
 }
-json_out(['ok' => true, 'results' => $results]);
+if (!$a['worker_ok_at']) {
+    worker_ok($a, 'Web app', (int)$me['id']);
+    audit('alert_worker_ok', "alert #{$a['id']}");
+}
+json_out(['ok' => true]);
