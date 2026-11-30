@@ -20,14 +20,11 @@ const DEFAULT_SETTINGS = [
     'popup_fall' => true,
     'warn_low_battery' => true,
     'warn_lost_contact' => true,
-    'notify_worker_on_ack' => true,
-    // map
-    'gps_bounds' => null,               // ganito itsura: ['lat_min','lat_max','lon_min','lon_max']
-    'floorplan' => null,                // file name nung picture sa uploads/
     // kailangan i-send ng gateway tong key pag Wi-Fi (HTTP) gamit
     'gateway_key' => '',
     // C3 gateway link (filled in automatically)
     'hat_ip' => '',                     // IP of the hat on the C3 Wi-Fi, used by the voice page
+    'ptt_hat' => '',                    // hat that is holding push-to-talk right now
     'c3_after' => 0, 'c3_boot' => '', 'c3_retry' => 0,
     // internal stuff (wag galawin pls)
     'tick_last' => 0,

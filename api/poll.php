@@ -38,7 +38,7 @@ if (in_array($me['role'], STAFF, true)) {
         }
         $out['needs_ack'][] = [
             'id' => (int)$a['id'], 'type_label' => $a['type_label'], 'status' => $a['status'],
-            'worker_name' => $a['worker_name'], 'worker_code' => $a['worker_code'], 'device_id' => $a['device_id'],
+            'device_id' => $a['device_id'],
             'location' => $a['location'], 'loc_time' => $a['loc_time'] ? fmt_time($a['loc_time']) : null,
             'triggered_at' => fmt_time($a['triggered_at']), 'ago' => ago($a['triggered_at']),
             'worker_ok_at' => $a['worker_ok_at'],

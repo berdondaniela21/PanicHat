@@ -1,7 +1,7 @@
 <?php
-// hat simulator page, admin lang (i-on sa SIM_ENABLED sa config.php)
+// hat simulator page, supervisor lang (i-on sa SIM_ENABLED sa config.php)
 require __DIR__ . '/includes/bootstrap.php';
-$me = require_login('admin');
+$me = require_login('supervisor');
 if (!SIM_ENABLED) {
     http_response_code(404);
     $code = 404;

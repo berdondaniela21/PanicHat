@@ -1,7 +1,7 @@
 <?php
-// admin lang. dito mag-add ng bagong hat or mag-edit (label, key, counter, i-off)
+// supervisor lang. dito mag-add ng bagong hat or mag-edit (label, key, counter, i-off)
 require __DIR__ . '/includes/bootstrap.php';
-$me = require_login('admin');
+$me = require_login('supervisor');
 
 $device = isset($_GET['id']) ? row('SELECT * FROM devices WHERE id = ?', [$_GET['id']]) : null;
 if (isset($_GET['id']) && !$device) redirect('devices.php');
@@ -41,16 +41,14 @@ if (is_post()) {
             case 'toggle':
                 $active = $device['active'] ? 0 : 1;
                 q('UPDATE devices SET active = ? WHERE id = ?', [$active, $id]);
-                if (!$active) q('UPDATE workers SET device_id = NULL WHERE device_id = ?', [$id]);
                 audit($active ? 'device_reactivated' : 'device_deactivated', $id);
-                flash($active ? 'Hat reactivated.' : 'Hat deactivated and unlinked from its worker.');
+                flash($active ? 'Hat reactivated.' : 'Hat deactivated.');
                 break;
         }
         redirect('device_form.php?id=' . urlencode($id));
     }
 }
 
-$worker = $device ? row('SELECT w.worker_code, u.name FROM workers w JOIN users u ON u.id = w.user_id WHERE w.device_id = ?', [$device['id']]) : null;
 $title = $device ? "Hat {$device['id']}" : 'Add hat';
 require __DIR__ . '/includes/header.php';
 ?>
@@ -75,7 +73,6 @@ require __DIR__ . '/includes/header.php';
     <h2>Details</h2>
     <dl class="kv">
       <dt>Status</dt><dd><?= $device['active'] ? '<span class="badge ok">Active</span>' : '<span class="badge grey">Deactivated</span>' ?></dd>
-      <dt>Worker</dt><dd><?= $worker ? h($worker['name']) . ' (' . h($worker['worker_code']) . ')' : '<span class="muted">Unassigned - link it on the Workers page</span>' ?></dd>
       <dt>Firmware</dt><dd class="mono"><?= h($device['firmware'] ?: '-') ?></dd>
       <dt>Last packet</dt><dd><?= fmt_dt($device['last_seen']) ?></dd>
       <dt>Message counter</dt><dd class="mono"><?= (int)$device['last_ctr'] ?></dd>
@@ -99,7 +96,7 @@ require __DIR__ . '/includes/header.php';
         <?= csrf_field() ?><input type="hidden" name="op" value="reset_counter">
         <p><button class="btn sm">Reset message counter</button> <span class="muted small">Needed if a hat lost its stored counter.</span></p>
       </form>
-      <form method="post" onsubmit="return confirm('<?= $device['active'] ? 'Deactivate this hat? Its messages will be rejected and it is unlinked from its worker.' : 'Reactivate this hat?' ?>')">
+      <form method="post" onsubmit="return confirm('<?= $device['active'] ? 'Deactivate this hat? Its messages will be rejected.' : 'Reactivate this hat?' ?>')">
         <?= csrf_field() ?><input type="hidden" name="op" value="toggle">
         <p><button class="btn sm <?= $device['active'] ? 'danger' : '' ?>"><?= $device['active'] ? 'Deactivate hat' : 'Reactivate hat' ?></button></p>
       </form>

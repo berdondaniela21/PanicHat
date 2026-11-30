@@ -3,7 +3,7 @@
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/incidents.php';
 require __DIR__ . '/includes/pdf.php';
-$me = require_login('admin', 'supervisor');
+$me = require_login('supervisor', 'worker');
 
 $format = $_GET['format'] ?? 'csv';
 $f = incident_filters();
@@ -21,11 +21,11 @@ if ($format === 'csv') {
     header("Content-Disposition: attachment; filename=incidents-$stamp.csv");
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");  // need to kasi kung wala, magulo yung characters sa Excel, like bakit
-    fputcsv($out, ['ID', 'Type', 'Status', 'Worker ID', 'Worker', 'Device', 'Triggered', 'Received', 'Acknowledged',
+    fputcsv($out, ['ID', 'Type', 'Status', 'Hat', 'Triggered', 'Received', 'Acknowledged',
                    'Acknowledged by', 'Responding', 'Handler', 'Escalated', 'Resolved', 'Closed by', 'Location',
-                   'Worker OK', 'Notes']);
+                   'Wearer OK', 'Notes']);
     foreach ($list as $a) {
-        fputcsv($out, [$a['id'], $a['type_label'], $a['status'], $a['worker_code'], $a['worker_name'], $a['device_id'],
+        fputcsv($out, [$a['id'], $a['type_label'], $a['status'], $a['device_id'],
                        $d($a['triggered_at']), $d($a['received_at']), $d($a['acknowledged_at']), $a['ack_name'],
                        $d($a['responding_at']), $a['handler_name'], $d($a['escalated_at']), $d($a['resolved_at']),
                        $a['resolved_name'], $a['location'], $d($a['worker_ok_at']), implode(' | ', $notes[$a['id']] ?? [])]);
@@ -40,12 +40,12 @@ foreach ($f as $k => $v) {
 $lines = ['Generated ' . fmt_dt(now_dt()) . " by {$me['name']}    Records: " . count($list),
           'Filters: ' . ($filters ? implode(', ', $filters) : 'none'), ''];
 $header = sprintf('%5s  %-14s %-12s %-24s %-19s  %-19s  %-19s  %-18s %s',
-                  'ID', 'Type', 'Status', 'Worker', 'Triggered', 'Acknowledged', 'Resolved', 'Handler', 'Location');
+                  'ID', 'Type', 'Status', 'Hat', 'Triggered', 'Acknowledged', 'Resolved', 'Handler', 'Location');
 $lines[] = $header;
 $lines[] = str_repeat('-', strlen($header));
 foreach ($list as $a) {
     $lines[] = sprintf('%5d  %-14s %-12s %-24.24s %-19s  %-19s  %-19s  %-18.18s %s',
-                       $a['id'], $a['type_label'], $a['status'], trim($a['worker_code'] . ' ' . $a['worker_name']),
+                       $a['id'], $a['type_label'], $a['status'], $a['device_id'],
                        $d($a['triggered_at']), $d($a['acknowledged_at']), $d($a['resolved_at']),
                        $a['handler_name'] ?? '', $a['location']);
     foreach ($notes[$a['id']] ?? [] as $note) {

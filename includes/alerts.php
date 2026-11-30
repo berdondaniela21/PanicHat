@@ -16,11 +16,8 @@ const TRANSITIONS = [
 ];
 
 const ALERT_SELECT = "
-    SELECT a.*, w.worker_code, w.worker_type, w.user_id AS worker_user_id,
-           u.name AS worker_name, ack.name AS ack_name, hd.name AS handler_name, r.name AS resolved_name
+    SELECT a.*, ack.name AS ack_name, hd.name AS handler_name, r.name AS resolved_name
     FROM alerts a
-    LEFT JOIN workers w ON w.id = a.worker_id
-    LEFT JOIN users u ON u.id = w.user_id
     LEFT JOIN users ack ON ack.id = a.ack_by
     LEFT JOIN users hd ON hd.id = a.handler_id
     LEFT JOIN users r ON r.id = a.resolved_by";
@@ -46,7 +43,6 @@ function alert_view(array $a): array
     $a['pending_seconds'] = $a['pending'] ? $visible - time() : 0;
     $a['needs_ack'] = in_array($a['status'], ['NEW', 'ESCALATED'], true) && !$a['pending'];
     $a['location'] = location_label($a['loc_source'], $a['room'], $a['lat'], $a['lon']);
-    $a['worker_name'] = $a['worker_name'] ?: 'Unassigned device ' . $a['device_id'];
     return $a;
 }
 
@@ -63,7 +59,7 @@ function add_event(int $alertId, string $event, ?int $userId = null, ?string $de
 
 function staff_ids(): array
 {
-    return array_column(rows("SELECT id FROM users WHERE active = 1 AND role IN ('admin', 'supervisor')"), 'id');
+    return array_column(rows("SELECT id FROM users WHERE active = 1 AND role IN ('supervisor', 'worker')"), 'id');
 }
 
 function notify(array $userIds, string $text, string $kind = 'info', ?int $alertId = null): void
@@ -74,14 +70,14 @@ function notify(array $userIds, string $text, string $kind = 'info', ?int $alert
     }
 }
 
-function create_alert(string $deviceId, ?int $workerId, string $type, string $triggeredAt,
+function create_alert(string $deviceId, string $type, string $triggeredAt,
                       string $visibleAfter, ?array $loc, ?float $impactG = null): int
 {
     $now = now_dt();
-    q('INSERT INTO alerts (worker_id, device_id, type, status, triggered_at, received_at, visible_after, announced,
+    q('INSERT INTO alerts (device_id, type, status, triggered_at, received_at, visible_after, announced,
                            loc_source, lat, lon, room, loc_time, impact_g)
-       VALUES (?, ?, ?, \'NEW\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [$workerId, $deviceId, $type, $triggeredAt, $now, $visibleAfter, $visibleAfter <= $now ? 1 : 0,
+       VALUES (?, ?, \'NEW\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [$deviceId, $type, $triggeredAt, $now, $visibleAfter, $visibleAfter <= $now ? 1 : 0,
        $loc['source'] ?? null, $loc['lat'] ?? null, $loc['lon'] ?? null, $loc['room'] ?? null,
        $loc['time'] ?? null, $impactG]);
     $id = (int)db()->lastInsertId();
@@ -89,12 +85,12 @@ function create_alert(string $deviceId, ?int $workerId, string $type, string $tr
     add_event($id, 'Received by server', null, $impactG !== null ? sprintf('Peak impact %.1f g', $impactG) : null);
     if ($visibleAfter > $now) {
         add_event($id, 'Cancellation window started', null,
-                  (strtotime($visibleAfter) - time()) . ' s for the worker to cancel');
+                  (strtotime($visibleAfter) - time()) . ' s for the wearer to cancel');
     }
     return $id;
 }
 
-/** pag may pinindot si supervisor or admin sa alert. error message ang balik, or null pag okay */
+/** pag may pinindot si worker or supervisor sa alert. error message ang balik, or null pag okay */
 function apply_action(int $id, string $action, array $user, ?string $note = null): ?string
 {
     $a = get_alert($id);
@@ -137,12 +133,6 @@ function apply_action(int $id, string $action, array $user, ?string $note = null
     if (in_array($action, ['acknowledge', 'responding'], true) && !$a['acknowledged_at']) {
         c3_command('ACKED');   // hat vibrates twice: "a supervisor has seen your alert"
     }
-    if (in_array($action, ['acknowledge', 'responding'], true) && !$a['acknowledged_at']
-        && settings()['notify_worker_on_ack'] && $a['worker_user_id']) {
-        notify([$a['worker_user_id']],
-               'Your ' . ALERT_TYPES[$a['type']] . " alert was acknowledged by {$user['name']}. Help is on the way.",
-               'ack', $id);
-    }
     return null;
 }
 
@@ -152,12 +142,12 @@ function add_note(int $alertId, int $userId, string $text): void
       [$alertId, $userId, now_dt(), mb_substr(trim($text), 0, 2000)]);
 }
 
-/** pag sinabi ng worker na okay sila (sa website or pag late na nila na-press yung cancel sa hat) */
+/** pag sinabi ng wearer na okay sila (sa website or pag late na nila na-press yung cancel sa hat) */
 function worker_ok(array $a, string $source, ?int $userId = null): void
 {
     q('UPDATE alerts SET worker_ok_at = ? WHERE id = ?', [now_dt(), $a['id']]);
-    add_event((int)$a['id'], "Worker confirmed \"I'm OK\"", $userId, $source);
-    $name = $a['worker_name'] ?: $a['device_id'];
+    add_event((int)$a['id'], "Hat wearer confirmed \"I'm OK\"", $userId, $source);
+    $name = $a['device_id'];
     notify(staff_ids(), "$name reports \"I'm OK\" on alert #{$a['id']}. A supervisor still needs to close it.",
            'ok', (int)$a['id']);
 }

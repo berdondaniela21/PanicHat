@@ -1,13 +1,7 @@
 <?php
 // maliliit na functions na gamit ng lahat ng pages
 
-const WORKER_TYPES = [
-    'electrician' => 'Electrician',
-    'hvac' => 'HVAC technician',
-    'maintenance' => 'Maintenance',
-    'other' => 'Other',
-];
-const STAFF = ['admin', 'supervisor'];
+const STAFF = ['supervisor', 'worker'];
 
 function h($s): string
 {

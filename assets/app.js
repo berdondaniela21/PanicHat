@@ -5,8 +5,8 @@
 (function () {
   "use strict";
   const APP = window.APP || {};
-  const STAFF = APP.role === "admin" || APP.role === "supervisor";
-  const POLL_MS = 3000;
+  const STAFF = APP.role === "supervisor" || APP.role === "worker";
+  const POLL_MS = 1000;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -77,11 +77,10 @@
       <div class="item">
         <h3>${esc(a.type_label)} ${a.status === "ESCALATED" ? '<span class="badge bad">ESCALATED</span>' : ""}</h3>
         <dl>
-          <dt>Worker</dt><dd><b>${esc(a.worker_name)}</b> ${a.worker_code ? "(" + esc(a.worker_code) + ")" : ""}</dd>
-          <dt>Device</dt><dd>${esc(a.device_id)}</dd>
+          <dt>Hat</dt><dd><b>${esc(a.device_id)}</b></dd>
           <dt>Location</dt><dd>${esc(a.location)}${a.loc_time ? ` <span class="muted small">at ${esc(a.loc_time)}</span>` : ""}</dd>
           <dt>Time</dt><dd>${esc(a.triggered_at)} <span class="muted small">(${esc(a.ago)})</span></dd>
-          ${a.worker_ok_at ? '<dt>Worker</dt><dd><span class="badge ok">Says "I\'m OK"</span></dd>' : ""}
+          ${a.worker_ok_at ? '<dt>Wearer</dt><dd><span class="badge ok">Says "I\'m OK"</span></dd>' : ""}
         </dl>
         <div class="row">
           <button class="btn danger" data-act="acknowledge" data-id="${a.id}">Acknowledge</button>
@@ -186,5 +185,9 @@
     if (!APP.role) return;
     poll();
     setInterval(poll, POLL_MS);
+    window.addEventListener("focus", () => poll(true));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) poll(true);
+    });
   });
 })();

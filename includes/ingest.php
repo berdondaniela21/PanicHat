@@ -98,9 +98,7 @@ function process_frame(array $msg, string $gw): string
 
     $s = settings();
     $now = now_dt();
-    $worker = row('SELECT w.id, w.user_id, u.name FROM workers w JOIN users u ON u.id = w.user_id
-                   WHERE w.device_id = ? AND w.active = 1', [$devId]);
-    $name = $worker['name'] ?? $devId;
+    $name = $devId;
 
     // --- info ng hat (battery, signal, etc) ---
     $set = ['last_seen' => $now, 'last_ctr' => $ctr, 'gateway_id' => $gw, 'lost_warned' => 0,
@@ -126,7 +124,7 @@ function process_frame(array $msg, string $gw): string
     $cols = implode(', ', array_map(fn($k) => "$k = ?", array_keys($set)));
     q("UPDATE devices SET $cols WHERE id = ?", [...array_values($set), $devId]);
 
-    // --- nasaan yung worker ---
+    // --- nasaan yung hat ---
     $loc = store_location($devId, $p);
     if (!$loc) {
         $loc = row('SELECT * FROM locations WHERE device_id = ? ORDER BY time DESC, id DESC LIMIT 1', [$devId]);
@@ -135,7 +133,6 @@ function process_frame(array $msg, string $gw): string
     // --- events (SOS, falls) ---
     $age = num($p['a'] ?? null) ?? 0;
     $triggeredAt = now_dt(-(int)max(0, min($age, 3600)));
-    $workerId = $worker ? (int)$worker['id'] : null;
 
     if ($type === 'sos' || $type === 'fall') {
         $open = row('SELECT id FROM alerts WHERE device_id = ? AND type = ? AND status IN ('
@@ -150,7 +147,7 @@ function process_frame(array $msg, string $gw): string
             return "alert_update:{$open['id']}";
         }
         if ($type === 'sos') {
-            return 'alert:' . create_alert($devId, $workerId, 'sos', $triggeredAt, $now, $loc);
+            return 'alert:' . create_alert($devId, 'sos', $triggeredAt, $now, $loc);
         }
         $g = num($p['g'] ?? null);
         if ($g !== null && $g < $s['fall_threshold_g']) {
@@ -160,7 +157,7 @@ function process_frame(array $msg, string $gw): string
             return 'fall_below_threshold';
         }
         $visible = now_dt((int)$s['fall_cancel_seconds']);
-        return 'alert:' . create_alert($devId, $workerId, 'fall', $triggeredAt, $visible, $loc, $g);
+        return 'alert:' . create_alert($devId, 'fall', $triggeredAt, $visible, $loc, $g);
     }
     if ($type === 'cancel') {
         return cancel_from_hat($devId);
@@ -179,7 +176,7 @@ function cancel_from_hat(string $devId): string
     if ($a['type'] === 'fall' && $a['status'] === 'NEW' && time() < strtotime($a['visible_after'])) {
         q("UPDATE alerts SET status = 'FALSE_ALARM', resolved_at = ?, worker_ok_at = ?, announced = 1 WHERE id = ?",
           [now_dt(), now_dt(), $a['id']]);
-        add_event((int)$a['id'], 'Cancelled by worker within cancellation window', null, 'Cancel button on hat');
+        add_event((int)$a['id'], 'Cancelled by wearer within cancellation window', null, 'Cancel button on hat');
         return "cancelled:{$a['id']}";
     }
     worker_ok($a, 'Cancel button on hat');
@@ -195,7 +192,7 @@ function store_location(string $devId, array $p): ?array
         $loc = ['source' => 'gps', 'lat' => $lat, 'lon' => $lon, 'beacon_id' => null, 'room' => null, 'time' => $now];
     } elseif (!empty($p['ble'])) {
         $bid = substr((string)$p['ble'], 0, 64);
-        $room = val('SELECT room_name FROM beacons WHERE id = ?', [$bid]) ?: "Unmapped beacon $bid";
+        $room = "Beacon $bid";
         $loc = ['source' => 'ble', 'lat' => null, 'lon' => null, 'beacon_id' => $bid, 'room' => $room, 'time' => $now];
     } else {
         return null;

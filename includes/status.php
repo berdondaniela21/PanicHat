@@ -1,5 +1,5 @@
 <?php
-// inaalam yung status ng workers at hats para sa monitor page
+// inaalam yung status ng hats at nodes para sa monitor page
 
 const COMM_LABELS = [
     'both_ok' => 'Both OK',
@@ -9,10 +9,17 @@ const COMM_LABELS = [
     'lora_ok_voice_na' => 'LoRa OK (voice n/a)',
     'lora_down_voice_na' => 'LoRa down (voice n/a)',
     'no_device' => 'No device',
+    // hats fed by the C3: each link is tracked separately
+    'both_links' => 'Wi-Fi + LoRa',
+    'wifi_only' => 'Wi-Fi only',
+    'lora_only' => 'LoRa only (Wi-Fi down)',
+    'no_link' => 'No link',
 ];
+const WIFI_FRESH_SECONDS = 20;   // Wi-Fi counts as up if the hat was heard this recently (it sends every 5 s)
 const COMM_BADGE = [
     'both_ok' => 'ok', 'voice_down' => 'warn', 'lora_down' => 'bad', 'both_down' => 'bad',
     'lora_ok_voice_na' => 'ok', 'lora_down_voice_na' => 'bad', 'no_device' => 'grey',
+    'both_links' => 'ok', 'wifi_only' => 'ok', 'lora_only' => 'warn', 'no_link' => 'bad',
 ];
 
 function device_state(?array $d): array
@@ -21,6 +28,20 @@ function device_state(?array $d): array
     if (!$d || empty($d['id'])) {
         return ['status' => 'no_device', 'online' => false, 'lora' => null, 'voice' => null,
                 'comm' => 'no_device', 'low_battery' => false];
+    }
+    $wifiAt = ts($d['wifi_seen'] ?? null);
+    $loraAt = ts($d['lora_seen'] ?? null);
+    if ($wifiAt !== null || $loraAt !== null) {      // fed by the C3: Wi-Fi is the main link, LoRa the backup
+        $w = $wifiAt !== null && time() - $wifiAt <= WIFI_FRESH_SECONDS;
+        $l = $loraAt !== null && time() - $loraAt <= $s['offline_after_seconds'];
+        $last = ts($d['last_seen']);
+        return [
+            'status' => $w || $l ? 'online' : ($last === null ? 'never' : 'offline'),
+            'online' => $w || $l,
+            'wifi' => $w ? 'ok' : 'down', 'lora' => $l ? 'ok' : 'down', 'voice' => $w ? 'ok' : 'down',
+            'comm' => $w && $l ? 'both_links' : ($w ? 'wifi_only' : ($l ? 'lora_only' : 'no_link')),
+            'low_battery' => $d['battery'] !== null && (int)$d['battery'] <= $s['low_battery_pct'],
+        ];
     }
     $last = ts($d['last_seen']);
     $online = $last !== null && time() - $last <= $s['offline_after_seconds'];
@@ -42,46 +63,39 @@ function device_state(?array $d): array
     ];
 }
 
-function latest_location(string $deviceId): ?array
+/** the link badges for one hat: Wi-Fi and LoRa on their own lines when the C3 reports them, otherwise the old summary */
+function link_html(array $d, array $st): string
 {
-    $l = row('SELECT l.*, b.x AS beacon_x, b.y AS beacon_y FROM locations l
-              LEFT JOIN beacons b ON b.id = l.beacon_id
-              WHERE l.device_id = ? ORDER BY l.time DESC, l.id DESC LIMIT 1', [$deviceId]);
-    if (!$l) {
-        return null;
+    if (!isset($st['wifi'])) {
+        return '<span class="badge ' . COMM_BADGE[$st['comm']] . '">' . h(COMM_LABELS[$st['comm']]) . '</span>';
     }
-    $l['label'] = location_label($l['source'], $l['room'], $l['lat'], $l['lon']);
-    $l['stale'] = time() - strtotime($l['time']) > settings()['location_stale_seconds'];
-    return $l;
+    $one = function (string $name, string $state, ?string $seen, string $note = ''): string {
+        $cls = $state === 'ok' ? 'ok' : ($seen ? 'bad' : 'grey');
+        $txt = $state === 'ok' ? 'OK' : ($seen ? 'down' : 'never heard');
+        return '<div><span class="badge ' . $cls . '">' . $name . ' ' . $txt . '</span>'
+             . ($seen ? ' <span class="muted small">' . ago($seen) . '</span>' : '') . $note . '</div>';
+    };
+    $note = ($st['wifi'] === 'down' && $st['lora'] === 'ok') ? '<div class="muted small">backup link in use</div>' : '';
+    return $one('Wi-Fi', $st['wifi'], $d['wifi_seen'] ?? null) . $one('LoRa', $st['lora'], $d['lora_seen'] ?? null) . $note;
 }
 
-/** isang row per worker: status ng hat, last location, at open alerts */
-function worker_rows(?int $workerId = null, bool $includeInactive = false): array
+/** one row per hat: its status and the node it is connected to (the node that last heard it) */
+function hat_rows(): array
 {
-    $sql = 'SELECT w.id AS worker_id, w.worker_code, w.worker_type, w.assigned_area, w.user_id, u.name,
-                   d.id AS device_id, d.label, d.firmware, d.battery, d.last_seen, d.rssi, d.snr,
-                   d.voice_status, d.gateway_id
-            FROM workers w JOIN users u ON u.id = w.user_id
-            LEFT JOIN devices d ON d.id = w.device_id WHERE 1 = 1';
-    $params = [];
-    if (!$includeInactive) $sql .= ' AND w.active = 1';
-    if ($workerId !== null) {
-        $sql .= ' AND w.id = ?';
-        $params[] = $workerId;
-    }
+    $nodes = [];
+    foreach (node_rows() as $n) $nodes[$n['id']] = $n;
     $open = [];
-    foreach (rows('SELECT id, worker_id, type, status FROM alerts WHERE status IN (' . placeholders(ACTIVE_STATUSES)
+    foreach (rows('SELECT id, device_id, type, status FROM alerts WHERE status IN (' . placeholders(ACTIVE_STATUSES)
                   . ') ORDER BY id', ACTIVE_STATUSES) as $a) {
-        $open[$a['worker_id']][] = $a;
+        $open[$a['device_id']][] = $a;
     }
     $out = [];
-    foreach (rows($sql . ' ORDER BY u.name', $params) as $r) {
-        $dev = $r['device_id'] ? ['id' => $r['device_id'], 'battery' => $r['battery'] === null ? null : (int)$r['battery'],
-                                  'last_seen' => $r['last_seen'], 'voice_status' => $r['voice_status']] : null;
-        $r['state'] = device_state($dev);
-        $r['location'] = $r['device_id'] ? latest_location($r['device_id']) : null;
-        $r['alerts'] = $open[$r['worker_id']] ?? [];
-        $out[] = $r;
+    foreach (rows('SELECT * FROM devices WHERE active = 1 ORDER BY id') as $d) {
+        $d['state'] = device_state($d);
+        $d['alerts'] = $open[$d['id']] ?? [];
+        $gw = $d['gateway_id'];
+        $d['node'] = $gw ? ($nodes[$gw] ?? ['id' => $gw, 'label' => null, 'kind' => null, 'status' => 'unregistered']) : null;
+        $out[] = $d;
     }
     return $out;
 }

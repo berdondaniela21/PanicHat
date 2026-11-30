@@ -1,7 +1,7 @@
 <?php
 // pinapakita yung floor plan pero pag naka-login ka lang (bawal buksan directly yung uploads folder)
 require __DIR__ . '/includes/bootstrap.php';
-require_login('admin', 'supervisor');
+require_login('supervisor', 'worker');
 $name = settings()['floorplan'];
 $path = $name ? __DIR__ . '/uploads/' . basename($name) : null;
 if (!$path || !is_file($path)) {

@@ -1,7 +1,7 @@
 <?php
-// Supervisor/admin: acknowledge, responding, resolve, false_alarm or note.
+// Supervisor/worker: acknowledge, responding, resolve, false_alarm or note.
 require __DIR__ . '/../includes/bootstrap.php';
-$me = require_login('admin', 'supervisor');
+$me = require_login('supervisor', 'worker');
 if (!is_post()) json_out(['error' => 'POST required'], 405);
 
 $data = json_decode(file_get_contents('php://input'), true) ?: [];

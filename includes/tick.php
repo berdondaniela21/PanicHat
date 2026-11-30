@@ -44,15 +44,13 @@ function tick(): void
     }
 
     // lost contact warning (isang beses lang, nawawala pag nag-send ulit yung hat)
-    $lost = rows('SELECT d.id, u.name FROM devices d
-                  LEFT JOIN workers w ON w.device_id = d.id AND w.active = 1
-                  LEFT JOIN users u ON u.id = w.user_id
+    $lost = rows('SELECT d.id FROM devices d
                   WHERE d.active = 1 AND d.lost_warned = 0 AND d.last_seen IS NOT NULL AND d.last_seen < ?',
                  [now_dt(-(int)$s['offline_after_seconds'])]);
     foreach ($lost as $d) {
         q('UPDATE devices SET lost_warned = 1 WHERE id = ?', [$d['id']]);
         if ($s['warn_lost_contact']) {
-            $who = $d['name'] ? "{$d['name']} ({$d['id']})" : $d['id'];
+            $who = $d['id'];
             notify(staff_ids(), "Lost contact with $who: no LoRa packet for {$s['offline_after_seconds']} s.", 'warning');
         }
     }
@@ -62,21 +60,17 @@ function tick(): void
         q('DELETE FROM locations WHERE time < ?', [now_dt(-(int)$s['location_retention_days'] * 86400)]);
         q('DELETE FROM packet_log WHERE time < ?', [now_dt(-30 * 86400)]);
     }
-
-    if (SIM_ENABLED) {
-        sim_heartbeats();
-    }
 }
 
 function escalate(int $id): void
 {
     $s = settings();
     $wanted = array_map('intval', $s['escalation_recipients'] ?: []);
-    $recipients = array_column(rows("SELECT id FROM users WHERE active = 1 AND role IN ('admin', 'supervisor')
+    $recipients = array_column(rows("SELECT id FROM users WHERE active = 1 AND role IN ('supervisor', 'worker')
                                      AND id IN (" . placeholders($wanted) . ')', $wanted), 'id');
     $fallback = !$recipients;
     if ($fallback) {  // pag walang naka-pick, i-send pa rin sa iba para hindi ma-ghost yung escalation
-        $recipients = array_column(rows("SELECT id FROM users WHERE active = 1 AND role = 'admin'"), 'id');
+        $recipients = array_column(rows("SELECT id FROM users WHERE active = 1 AND role = 'supervisor'"), 'id');
     }
     q("UPDATE alerts SET status = 'ESCALATED', escalated_at = ? WHERE id = ?", [now_dt(), $id]);
     foreach ($recipients as $uid) {
@@ -84,8 +78,8 @@ function escalate(int $id): void
     }
     $names = array_column(rows('SELECT name FROM users WHERE id IN (' . placeholders($recipients) . ')', $recipients), 'name');
     add_event($id, 'Escalated - not acknowledged in time', null,
-              'Notified: ' . ($names ? implode(', ', $names) : 'nobody') . ($fallback ? ' (no safety officer set; admins used)' : ''));
+              'Notified: ' . ($names ? implode(', ', $names) : 'nobody') . ($fallback ? ' (no safety officer set; supervisors used)' : ''));
     $a = get_alert($id);
-    notify($recipients, 'ESCALATED: ' . ALERT_TYPES[$a['type']] . ' from ' . ($a['worker_name'] ?: $a['device_id'])
+    notify($recipients, 'ESCALATED: ' . ALERT_TYPES[$a['type']] . ' from ' . $a['device_id']
            . " not acknowledged after {$s['escalation_minutes']} min.", 'escalation', $id);
 }

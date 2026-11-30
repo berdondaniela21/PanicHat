@@ -5,14 +5,14 @@
 CREATE DATABASE IF NOT EXISTS `panic_hat` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 USE `panic_hat`;
 
--- ===================== For all of accounts and workers =====================
+-- ===================== For all of accounts =====================
 
--- lahat ng pwedeng mag-login (admin, supervisor at technician)
+-- lahat ng pwedeng mag-login (supervisor at worker)
 CREATE TABLE IF NOT EXISTS `users` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `username` varchar(32) NOT NULL,
   `name` varchar(100) NOT NULL,
-  `role` enum('admin','supervisor','technician') NOT NULL,
+  `role` enum('supervisor','worker') NOT NULL,
   `password_hash` varchar(255) NOT NULL,
   `active` tinyint(1) NOT NULL DEFAULT 1,
   `must_change` tinyint(1) NOT NULL DEFAULT 0,
@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS `devices` (
   `firmware` varchar(32) DEFAULT NULL,
   `battery` tinyint(4) DEFAULT NULL,
   `last_seen` datetime DEFAULT NULL,
+  `wifi_seen` datetime DEFAULT NULL,
+  `lora_seen` datetime DEFAULT NULL,
   `rssi` float DEFAULT NULL,
   `snr` float DEFAULT NULL,
   `voice_status` enum('ok','down') DEFAULT NULL,
@@ -41,31 +43,11 @@ CREATE TABLE IF NOT EXISTS `devices` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- para sa mga workers, bawat isa may technician login at minsan may hat
-CREATE TABLE IF NOT EXISTS `workers` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `worker_code` varchar(32) NOT NULL,
-  `user_id` int(11) NOT NULL,
-  `worker_type` varchar(20) NOT NULL,
-  `device_id` varchar(32) DEFAULT NULL,
-  `assigned_area` varchar(150) DEFAULT NULL,
-  `active` tinyint(1) NOT NULL DEFAULT 1,
-  `created_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `worker_code` (`worker_code`),
-  UNIQUE KEY `user_id` (`user_id`),
-  UNIQUE KEY `device_id` (`device_id`),
-  CONSTRAINT `workers_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`),
-  CONSTRAINT `workers_ibfk_2` FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-
 -- ===================== For the alerts =====================
 
 -- dito yung lahat ng SOS or fall alert
 CREATE TABLE IF NOT EXISTS `alerts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `worker_id` int(11) DEFAULT NULL,
   `device_id` varchar(32) NOT NULL,
   `type` enum('sos','fall') NOT NULL,
   `status` enum('NEW','ESCALATED','ACKNOWLEDGED','RESPONDING','RESOLVED','FALSE_ALARM') NOT NULL,
@@ -90,11 +72,9 @@ CREATE TABLE IF NOT EXISTS `alerts` (
   PRIMARY KEY (`id`),
   KEY `idx_alerts_status` (`status`),
   KEY `idx_alerts_triggered` (`triggered_at`),
-  KEY `worker_id` (`worker_id`),
   KEY `ack_by` (`ack_by`),
   KEY `handler_id` (`handler_id`),
   KEY `resolved_by` (`resolved_by`),
-  CONSTRAINT `alerts_ibfk_1` FOREIGN KEY (`worker_id`) REFERENCES `workers` (`id`),
   CONSTRAINT `alerts_ibfk_2` FOREIGN KEY (`ack_by`) REFERENCES `users` (`id`),
   CONSTRAINT `alerts_ibfk_3` FOREIGN KEY (`handler_id`) REFERENCES `users` (`id`),
   CONSTRAINT `alerts_ibfk_4` FOREIGN KEY (`resolved_by`) REFERENCES `users` (`id`)
@@ -174,12 +154,15 @@ CREATE TABLE IF NOT EXISTS `locations` (
   CONSTRAINT `locations_ibfk_1` FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- para sa BLE beacons at kung saang room sila naka-stay
-CREATE TABLE IF NOT EXISTS `beacons` (
-  `id` varchar(64) NOT NULL,
-  `room_name` varchar(100) NOT NULL,
-  `x` float DEFAULT NULL,
-  `y` float DEFAULT NULL,
+-- para sa mga nodes (supervisor node o repeater node)
+CREATE TABLE IF NOT EXISTS `nodes` (
+  `id` varchar(32) NOT NULL,
+  `label` varchar(100) DEFAULT NULL,
+  `kind` enum('supervisor','repeater') NOT NULL DEFAULT 'repeater',
+  `ip` varchar(45) DEFAULT NULL,
+  `last_seen` datetime DEFAULT NULL,
+  `active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -236,19 +219,4 @@ CREATE TABLE IF NOT EXISTS `login_failures` (
   `count` int(11) NOT NULL DEFAULT 0,
   `locked_until` datetime DEFAULT NULL,
   PRIMARY KEY (`key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
--- dito ay yung mga fake hats para sa simulator
-CREATE TABLE IF NOT EXISTS `sim_hats` (
-  `device_id` varchar(32) NOT NULL,
-  `battery` tinyint(4) NOT NULL DEFAULT 100,
-  `voice` tinyint(1) NOT NULL DEFAULT 1,
-  `silent` tinyint(1) NOT NULL DEFAULT 0,
-  `gps` tinyint(1) NOT NULL DEFAULT 0,
-  `lat` double DEFAULT NULL,
-  `lon` double DEFAULT NULL,
-  `beacon_idx` int(11) NOT NULL DEFAULT 0,
-  `last_frame` varchar(400) DEFAULT NULL,
-  `last_sent` datetime DEFAULT NULL,
-  PRIMARY KEY (`device_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

@@ -1,7 +1,7 @@
 <?php
-// Supervisor/admin browser microphone -> ESP32-S3 speaker test.
+// Supervisor/worker browser microphone -> ESP32-S3 speaker test.
 require __DIR__ . '/includes/bootstrap.php';
-$me = require_login('admin', 'supervisor');
+$me = require_login('supervisor', 'worker');
 $title = 'Supervisor voice test';
 require __DIR__ . '/includes/header.php';
 ?>
@@ -67,12 +67,14 @@ require __DIR__ . '/includes/header.php';
     <li>Wait for the hat's IP to appear above, press <b>Connect to ESP32</b>, then <b>Start microphone</b>.</li>
   </ol>
   <div class="row"><button class="btn" id="buzzBtn">Buzz hat</button><span class="muted small" id="buzzMsg"></span></div>
+  <div class="row" style="margin-top:10px"><button class="btn" id="listenBtn">Listen to hat (PTT)</button><span class="muted small" id="listenMsg">Plays what the worker says while holding the PTT button.</span></div>
   <p class="muted small">Microphone access normally requires HTTPS, or localhost. If you open this site from a phone using an ordinary http:// LAN address, the browser may block microphone access. The ESP32 WebSocket receiver uses port 81 and the <span class="mono">/audio</span> path.</p>
 </section>
 
 <script src="<?= url('assets/voice-test.js') ?>"></script>
+<script src="<?= url('assets/voice-listen.js') ?>"></script>
 <script>
-document.getElementById('buzzBtn').addEventListener('click', async () => {
+document.getElementById('buzzBtn'.addEventListener('click', async () => {
   const m = document.getElementById('buzzMsg'); m.textContent = 'Sending…';
   try {
     const r = await fetch(APP.base + '/api/misc.php?do=buzz', { method: 'POST', headers: { 'X-CSRF-Token': APP.csrf }, credentials: 'same-origin', body: '{}' });

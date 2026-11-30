@@ -3,7 +3,7 @@
 
   What this does
     - Creates its own Wi-Fi network (SSID "PanicHat"). The S3 hardhat joins it.
-    - Talks to the S3 over Wi-Fi (UDP) AND over LoRa (RA-01). Same text messages on both.
+    - Talks to the S3 over Wi-Fi (UDP, primary) AND over LoRa (backup) (RA-01). Same text messages on both.
     - Remembers the last hat status and the last alert events.
     - Serves a small HTTP API on http://192.168.4.1 that the website pulls from.
 
@@ -19,6 +19,9 @@
                 <hatId>|SOS|<ctr>               SOS button
                 <hatId>|FALL|<ctr>              fall alert
                 <hatId>|CANCEL|<ctr>            worker says "I'm OK"
+                <hatId>|POS|<ctr>|<lat>|<lon>   GPS position ("-" = no fix)
+                <hatId>|PTT|<ctr>|<1 or 0>      push-to-talk pressed / released
+                SOS and FALL also carry |<lat>|<lon>, and FALL a final |<peak g>
     C3 -> hat : SUP|ACK|<ctr>                   "got it" for the matching message
                 SUP|BUZZ                        vibrate the hat
                 SUP|ACKED                       a supervisor acknowledged your alert
@@ -27,7 +30,7 @@
   HTTP API
     GET /                      human-readable status page (for debugging)
     GET /api/events?after=N    JSON: hat status + alert events with id > N
-    GET /api/cmd?c=BUZZ        send BUZZ | ACKED | PING to the hat
+    GET /api/cmd?c=BUZZ        send BUZZ | ACKED | PING | CAL to the hat
 
   Status: written for the PoC, not yet tested on hardware. Test one part at a time.
 */
@@ -66,10 +69,15 @@ struct Hat {
   uint32_t lastMs = 0;
   int      batt = -1;
   char     via[8] = "";
-  int      rssi = 0;
+  int      rssi = 0;               // RSSI of the last LoRa packet
   float    snr = 0;
-  IPAddress ip;
-  uint32_t lastWifiMs = 0;
+  IPAddress ip;                    // last known Wi-Fi address
+  uint32_t lastWifiMs = 0;         // 0 = never heard on that link
+  uint32_t lastLoraMs = 0;
+  bool     hasFix = false;
+  double   lat = 0, lon = 0;
+  uint32_t fixMs = 0;
+  bool     ptt = false;
 } hat;
 
 struct Ev {
@@ -80,6 +88,9 @@ struct Ev {
   uint32_t ctr;
   char     via[8];
   int      rssi;
+  bool     hasPos;
+  double   lat, lon;
+  float    g;                      // peak impact for FALL, 0 = none
 };
 static const int EV_MAX = 40;
 Ev       evs[EV_MAX];
@@ -96,7 +107,8 @@ bool ctrSeen(uint32_t c) {
 }
 void rememberCtr(uint32_t c) { seenCtr[seenPos] = c; seenPos = (seenPos + 1) % SEEN_MAX; }
 
-void pushEvent(const char* type, const char* hatId, uint32_t ctr, const char* via, int rssi) {
+void pushEvent(const char* type, const char* hatId, uint32_t ctr, const char* via, int rssi,
+               bool hasPos, double lat, double lon, float g) {
   Ev& e = evs[nextEvId % EV_MAX];
   e.id = nextEvId++;
   e.ms = millis();
@@ -105,6 +117,7 @@ void pushEvent(const char* type, const char* hatId, uint32_t ctr, const char* vi
   e.ctr = ctr;
   strlcpy(e.via, via, sizeof(e.via));
   e.rssi = rssi;
+  e.hasPos = hasPos; e.lat = lat; e.lon = lon; e.g = g;
 }
 
 void sendLora(const String& s) {
@@ -143,30 +156,51 @@ void handleMessage(char* msg, const char* via, IPAddress ip, int rssi, float snr
   char* f0 = strtok_r(msg, "|", &save);   // hat id
   char* f1 = strtok_r(nullptr, "|", &save); // type
   char* f2 = strtok_r(nullptr, "|", &save); // counter
-  char* f3 = strtok_r(nullptr, "|", &save); // battery (HB only)
+  char* f3 = strtok_r(nullptr, "|", &save); // battery (HB) | latitude | PTT state
+  char* f4 = strtok_r(nullptr, "|", &save); // longitude
+  char* f5 = strtok_r(nullptr, "|", &save); // peak g (FALL)
   if (!f0 || !f1 || !f2 || strlen(f0) > 19) return;
   if (strcmp(f0, "SUP") == 0 || strcmp(f0, "SUPERVISOR") == 0) return;   // our own / old test traffic
 
   bool isHb = strcmp(f1, "HB") == 0;
   bool isAlert = strcmp(f1, "SOS") == 0 || strcmp(f1, "FALL") == 0 || strcmp(f1, "CANCEL") == 0;
-  if (!isHb && !isAlert) return;
+  bool isPos = strcmp(f1, "POS") == 0;
+  bool isPtt = strcmp(f1, "PTT") == 0;
+  if (!isHb && !isAlert && !isPos && !isPtt) return;
   uint32_t ctr = strtoul(f2, nullptr, 10);
 
   hat.seen = true;
   strlcpy(hat.id, f0, sizeof(hat.id));
   hat.lastMs = millis();
   strlcpy(hat.via, via, sizeof(hat.via));
-  hat.rssi = rssi;
-  hat.snr = snr;
-  if (strcmp(via, "wifi") == 0) { hat.ip = ip; hat.lastWifiMs = millis(); }
+  if (strcmp(via, "wifi") == 0) {
+    hat.ip = ip;
+    hat.lastWifiMs = millis() ? millis() : 1;
+  } else {
+    hat.rssi = rssi;
+    hat.snr = snr;
+    hat.lastLoraMs = millis() ? millis() : 1;
+  }
   if (isHb && f3) hat.batt = atoi(f3);
 
-  // always confirm receipt so the hat can stop retrying
-  sendToHat("SUP|ACK|" + String(ctr), via);
+  // position: POS, or the "|lat|lon" tail of SOS / FALL ("-" means no fix)
+  bool hasPos = false;
+  double lat = 0, lon = 0;
+  if ((isPos || isAlert) && f3 && f4 && f3[0] != '-' && f4[0] != '-') {
+    lat = atof(f3); lon = atof(f4);
+    hasPos = (lat != 0 || lon != 0);
+    if (hasPos) { hat.hasFix = true; hat.lat = lat; hat.lon = lon; hat.fixMs = millis() ? millis() : 1; }
+  }
+  if (isPtt && f3) hat.ptt = atoi(f3) == 1;
+
+  // Confirm receipt so the hat can stop retrying. Skip LoRa heartbeats: nobody waits for those
+  // and answering them would just fill the LoRa channel.
+  if (!((isHb || isPos) && strcmp(via, "lora") == 0) && !isPtt) sendToHat("SUP|ACK|" + String(ctr), via);
 
   if (isAlert && !ctrSeen(ctr)) {          // a retry or the LoRa twin of a Wi-Fi alert has the same counter
     rememberCtr(ctr);
-    pushEvent(f1, f0, ctr, via, rssi);
+    float g = (f5 && strcmp(f1, "FALL") == 0) ? atof(f5) : 0;
+    pushEvent(f1, f0, ctr, via, rssi, hasPos, lat, lon, g);
     Serial.printf("EVENT #%lu %s from %s via %s\n", (unsigned long)(nextEvId - 1), f1, f0, via);
   }
 }
@@ -197,7 +231,7 @@ void apiEvents() {
   uint32_t after = server.hasArg("after") ? strtoul(server.arg("after").c_str(), nullptr, 10) : 0;
   uint32_t now = millis();
   String j;
-  j.reserve(1500);
+  j.reserve(2500);
   j += "{\"boot\":" + String(bootId);
   j += ",\"up_ms\":" + String(now);
   j += ",\"stations\":" + String(WiFi.softAPgetStationNum());
@@ -208,10 +242,14 @@ void apiEvents() {
   } else {
     j += "{\"id\":\"" + String(hat.id) + "\"";
     j += ",\"age_ms\":" + String(now - hat.lastMs);
+    j += ",\"wifi_age_ms\":" + (hat.lastWifiMs ? String(now - hat.lastWifiMs) : String(-1));   // -1 = never heard
+    j += ",\"lora_age_ms\":" + (hat.lastLoraMs ? String(now - hat.lastLoraMs) : String(-1));
     j += ",\"batt\":" + String(hat.batt);
     j += ",\"via\":\"" + String(hat.via) + "\"";
     j += ",\"rssi\":" + String(hat.rssi);
-    j += ",\"ip\":\"" + (hat.ip == IPAddress(0, 0, 0, 0) ? String("") : hat.ip.toString()) + "\"}";
+    j += ",\"ip\":\"" + (hat.ip == IPAddress(0, 0, 0, 0) ? String("") : hat.ip.toString()) + "\"";
+    if (hat.hasFix) j += ",\"lat\":" + String(hat.lat, 6) + ",\"lon\":" + String(hat.lon, 6) + ",\"fix_age_ms\":" + String(now - hat.fixMs);
+    j += String(",\"ptt\":") + (hat.ptt ? "true" : "false") + "}";
   }
   j += ",\"events\":[";
   bool first = true;
@@ -222,7 +260,10 @@ void apiEvents() {
     first = false;
     j += "{\"id\":" + String(e.id) + ",\"age_ms\":" + String(now - e.ms);
     j += ",\"type\":\"" + String(e.type) + "\",\"hat\":\"" + String(e.hat) + "\"";
-    j += ",\"ctr\":" + String(e.ctr) + ",\"via\":\"" + String(e.via) + "\",\"rssi\":" + String(e.rssi) + "}";
+    j += ",\"ctr\":" + String(e.ctr) + ",\"via\":\"" + String(e.via) + "\",\"rssi\":" + String(e.rssi);
+    if (e.hasPos) j += ",\"lat\":" + String(e.lat, 6) + ",\"lon\":" + String(e.lon, 6);
+    if (e.g > 0) j += ",\"g\":" + String(e.g, 1);
+    j += "}";
   }
   j += "]}";
   server.send(200, "application/json", j);
@@ -231,7 +272,7 @@ void apiEvents() {
 void apiCmd() {
   String c = server.arg("c");
   c.toUpperCase();
-  if (c != "BUZZ" && c != "ACKED" && c != "PING") {
+  if (c != "BUZZ" && c != "ACKED" && c != "PING" && c != "CAL") {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"unknown command\"}");
     return;
   }
@@ -247,11 +288,14 @@ void statusPage() {
              "<h2>PanicHat C3 gateway</h2><p>Wi-Fi clients: " + String(WiFi.softAPgetStationNum()) +
              " &middot; LoRa: " + (loraOk ? "ok" : "NOT FOUND") + "</p>";
   if (hat.seen) {
-    h += "<p><b>" + String(hat.id) + "</b> last heard " + String((now - hat.lastMs) / 1000) + " s ago via " +
-         hat.via + ", battery " + (hat.batt >= 0 ? String(hat.batt) + "%" : String("n/a")) + "</p>";
+    h += "<p><b>" + String(hat.id) + "</b>, battery " + (hat.batt >= 0 ? String(hat.batt) + "%" : String("n/a")) + "</p>";
+    h += "<p>Wi-Fi: " + (hat.lastWifiMs ? String((now - hat.lastWifiMs) / 1000) + " s ago, IP " + hat.ip.toString() : String("never heard")) +
+         "<br>LoRa: " + (hat.lastLoraMs ? String((now - hat.lastLoraMs) / 1000) + " s ago, " + String(hat.rssi) + " dBm" : String("never heard")) + "</p>";
   } else {
     h += "<p>No hat heard yet.</p>";
   }
+  h += "<p>GPS: " + (hat.hasFix ? String(hat.lat, 6) + ", " + String(hat.lon, 6) + " (" + String((now - hat.fixMs) / 1000) + " s ago)" : String("no position yet")) +
+       " &middot; PTT: " + (hat.ptt ? "talking" : "idle") + "</p>";
   h += "<p>Alert events: " + String(nextEvId - 1) + "</p>";
   uint32_t lo = nextEvId > 6 ? nextEvId - 5 : 1;
   for (uint32_t id = nextEvId - 1; id >= lo && id >= 1; id--) {

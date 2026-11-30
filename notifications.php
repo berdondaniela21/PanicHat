@@ -20,10 +20,7 @@ require __DIR__ . '/includes/header.php';
         <td><?= fmt_dt($n['time']) ?></td>
         <td><span class="badge <?= $kinds[$n['kind']] ?? '' ?>"><?= h($n['kind']) ?></span></td>
         <td><?= h($n['text']) ?>
-          <?php if ($n['alert_id']): ?>
-            <?php if ($me['role'] === 'technician'): ?><a href="<?= url('me_alerts.php') ?>">view</a>
-            <?php else: ?><a href="<?= url('alert.php?id=' . $n['alert_id']) ?>">view alert #<?= $n['alert_id'] ?></a><?php endif; ?>
-          <?php endif; ?></td>
+          <?php if ($n['alert_id']): ?><a href="<?= url('alert.php?id=' . $n['alert_id']) ?>">view alert #<?= $n['alert_id'] ?></a><?php endif; ?></td>
       </tr>
     <?php endforeach; ?>
     <?php if (!$list): ?><tr><td colspan="3" class="empty">No notifications.</td></tr><?php endif; ?>

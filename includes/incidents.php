@@ -13,9 +13,9 @@ function incident_search(array $f, int $limit): array
         $sql .= ' AND a.triggered_at < ?';
         $p[] = date('Y-m-d 00:00:00', strtotime($f['to'] . ' +1 day'));
     }
-    if (!empty($f['worker']) && ctype_digit((string)$f['worker'])) {
-        $sql .= ' AND a.worker_id = ?';
-        $p[] = (int)$f['worker'];
+    if (!empty($f['hat'])) {
+        $sql .= ' AND a.device_id = ?';
+        $p[] = (string)$f['hat'];
     }
     if (!empty($f['type']) && isset(ALERT_TYPES[$f['type']])) {
         $sql .= ' AND a.type = ?';
@@ -29,9 +29,9 @@ function incident_search(array $f, int $limit): array
         $p[] = $f['status'];
     }
     if ($qtext = trim($f['q'] ?? '')) {
-        $sql .= ' AND (u.name LIKE ? OR w.worker_code LIKE ? OR a.device_id LIKE ? OR a.room LIKE ?
+        $sql .= ' AND (a.device_id LIKE ? OR a.room LIKE ?
                   OR a.id IN (SELECT alert_id FROM alert_notes WHERE text LIKE ?))';
-        array_push($p, ...array_fill(0, 5, "%$qtext%"));
+        array_push($p, ...array_fill(0, 3, "%$qtext%"));
     }
     $sql .= ' ORDER BY a.triggered_at DESC LIMIT ' . (int)$limit;
     return array_map('alert_view', rows($sql, $p));
@@ -39,5 +39,5 @@ function incident_search(array $f, int $limit): array
 
 function incident_filters(): array
 {
-    return array_intersect_key($_GET, array_flip(['from', 'to', 'worker', 'type', 'status', 'q']));
+    return array_intersect_key($_GET, array_flip(['from', 'to', 'hat', 'type', 'status', 'q']));
 }

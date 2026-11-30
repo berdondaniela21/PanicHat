@@ -3,11 +3,12 @@
 // yung restore gumagana lang sa files na galing mismo sa app na to
 
 const BACKUP_HEADER = '-- PanicHat backup';
-const BACKUP_TABLES = ['users', 'devices', 'workers', 'beacons', 'locations', 'alerts', 'alert_events', 'alert_notes',
-                       'escalations', 'notifications', 'gateways', 'packet_log', 'audit_log', 'settings', 'sim_hats'];
+const BACKUP_TABLES = ['users', 'devices', 'nodes', 'locations', 'alerts', 'alert_events', 'alert_notes',
+                       'escalations', 'notifications', 'gateways', 'packet_log', 'audit_log', 'settings'];
 
 function make_backup(): string
 {
+    ensure_nodes_table();
     $out = BACKUP_HEADER . ' ' . date('Y-m-d H:i:s') . "\nSET FOREIGN_KEY_CHECKS = 0;\n";
     foreach (BACKUP_TABLES as $t) {
         $out .= "DELETE FROM `$t`;\n";
@@ -33,8 +34,8 @@ function restore_backup(string $sql, string $backupDir): ?string
             return 'The backup file contains unexpected statements; nothing was changed.';
         }
     }
-    if (!preg_match("/^INSERT INTO `users` .*'admin'/m", $sql)) {
-        return 'The backup has no admin account; nothing was changed.';
+    if (!preg_match("/^INSERT INTO `users` .*'supervisor'/m", $sql)) {
+        return 'The backup has no supervisor account; nothing was changed.';
     }
     // save muna ng copy ng current data, just in case lang
     file_put_contents($backupDir . '/pre-restore-' . date('Ymd-His') . '.sql', make_backup());

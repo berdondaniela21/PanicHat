@@ -30,7 +30,7 @@ function c3_get(string $path, float $timeout = 1.0): ?array
     return is_array($j) ? $j : null;
 }
 
-/** BUZZ, ACKED or PING to the hat. Returns false if the gateway is unreachable or has not heard the hat. */
+/** Send a supported command to the hat. Returns false if the gateway is unreachable or has not heard the hat. */
 function c3_command(string $cmd): bool
 {
     if (!c3_enabled() || time() < (int)settings()['c3_retry']) {
@@ -79,6 +79,10 @@ function c3_ingest(array $r): int
     q('INSERT INTO gateways (id, source, last_seen, packets) VALUES (?, ?, ?, 0)
        ON DUPLICATE KEY UPDATE source = VALUES(source), last_seen = VALUES(last_seen)', [$gw, 'wifi:' . C3_URL, $now]);
 
+    ensure_nodes_table();
+    $host = (string)parse_url(C3_URL, PHP_URL_HOST);
+    q('UPDATE nodes SET last_seen = ?, ip = COALESCE(NULLIF(ip, \'\'), ?) WHERE id = ? AND active = 1', [$now, $host ?: null, $gw]);
+
     $hatId = null;
     if (!empty($r['hat']['id']) && valid_id((string)$r['hat']['id'])) {
         $h = $r['hat'];
@@ -90,17 +94,30 @@ function c3_ingest(array $r): int
             $dev = row('SELECT * FROM devices WHERE id = ?', [$hatId]);
         }
         if ($dev['active']) {
-            $worker = row('SELECT u.name FROM workers w JOIN users u ON u.id = w.user_id
-                           WHERE w.device_id = ? AND w.active = 1', [$hatId]);
-            $name = $worker['name'] ?? $hatId;
-            $via = (string)($h['via'] ?? '');
+            $name = $hatId;
+            // each link has its own "last heard" (age_ms of -1 = never)
+            $at = fn($ms) => is_numeric($ms) && $ms >= 0 ? now_dt(-(int)round($ms / 1000)) : null;
+            $wifiSeen = $at($h['wifi_age_ms'] ?? -1);
+            $loraSeen = $at($h['lora_age_ms'] ?? -1);
+            $wifiOk = $wifiSeen !== null && time() - strtotime($wifiSeen) <= WIFI_FRESH_SECONDS;
+            $loraOk = $loraSeen !== null && time() - strtotime($loraSeen) <= (int)$s['offline_after_seconds'];
             $set = [
-                'last_seen' => now_dt(-(int)round(((int)($h['age_ms'] ?? 0)) / 1000)),
-                'gateway_id' => $gw, 'lost_warned' => 0,
-                'rssi' => $via === 'lora' && isset($h['rssi']) ? (float)$h['rssi'] : null,
-                // the voice path is the Wi-Fi link: OK while the hat is heard over Wi-Fi, down when only LoRa reaches it
-                'voice_status' => $via === 'wifi' ? 'ok' : 'down',
+                'last_seen' => $at($h['age_ms'] ?? -1) ?? $now,
+                'gateway_id' => $gw,
+                'rssi' => $loraSeen !== null && isset($h['rssi']) ? (float)$h['rssi'] : null,
+                'voice_status' => $wifiOk ? 'ok' : 'down',     // the voice path is the Wi-Fi link
             ];
+            if ($wifiSeen !== null) $set['wifi_seen'] = $wifiSeen;
+            if ($loraSeen !== null) $set['lora_seen'] = $loraSeen;
+            if ($wifiOk || $loraOk) {
+                $set['lost_warned'] = 0;                      // only clear this while the hat is really reachable
+                if ($dev['lost_warned'] && $s['warn_lost_contact']) {
+                    notify(staff_ids(), "Contact restored: $name ($hatId).", 'info');
+                }
+            }
+            if ($dev['voice_status'] === 'ok' && !$wifiOk && $loraOk && $s['warn_lost_contact']) {
+                notify(staff_ids(), "Wi-Fi link to $name ($hatId) lost. Still reachable over LoRa.", 'warning');
+            }
             if (isset($h['batt']) && (int)$h['batt'] >= 0) {
                 $battery = max(0, min(100, (int)$h['batt']));
                 $set['battery'] = $battery;
@@ -110,12 +127,26 @@ function c3_ingest(array $r): int
                 }
                 $set['low_batt_warned'] = $low ? 1 : 0;
             }
-            if ($dev['lost_warned'] && $s['warn_lost_contact']) {
-                notify(staff_ids(), "Contact restored: $name ($hatId).", 'info');
-            }
             $cols = implode(', ', array_map(fn($k) => "$k = ?", array_keys($set)));
             q("UPDATE devices SET $cols WHERE id = ?", [...array_values($set), $hatId]);
-            if (!empty($h['ip']) && $via === 'wifi' && $s['hat_ip'] !== $h['ip']) {
+            // GPS: keep each new fix so alerts and the audit trail know where the hat was
+            if (isset($h['lat'], $h['lon'], $h['fix_age_ms']) && $h['fix_age_ms'] >= 0) {
+                $fixAt = time() - (int)round($h['fix_age_ms'] / 1000);
+                $last = row('SELECT time FROM locations WHERE device_id = ? ORDER BY time DESC, id DESC LIMIT 1', [$hatId]);
+                if (!$last || strtotime($last['time']) < $fixAt - 2) {
+                    q("INSERT INTO locations (device_id, source, lat, lon, beacon_id, room, time) VALUES (?, 'gps', ?, ?, NULL, NULL, ?)",
+                      [$hatId, (float)$h['lat'], (float)$h['lon'], date('Y-m-d H:i:s', $fixAt)]);
+                }
+            }
+            // push-to-talk: tell the supervisors once when a hat starts talking
+            $ptt = !empty($h['ptt']);
+            if ($ptt && $s['ptt_hat'] !== $hatId) {
+                set_setting('ptt_hat', $hatId);
+                notify(staff_ids(), "$name is holding push-to-talk. Open More → Voice and press Listen.", 'info');
+            } elseif (!$ptt && $s['ptt_hat'] === $hatId) {
+                set_setting('ptt_hat', '');
+            }
+            if (!empty($h['ip']) && $wifiOk && $s['hat_ip'] !== $h['ip']) {
                 set_setting('hat_ip', (string)$h['ip']);   // the voice page uses this
             }
         } else {
@@ -131,8 +162,6 @@ function c3_ingest(array $r): int
         $dev = row('SELECT * FROM devices WHERE id = ? FOR UPDATE', [$devId]);
         if (!$dev || !$dev['active']) continue;
         $type = (string)($e['type'] ?? '');
-        $worker = row('SELECT id FROM workers WHERE device_id = ? AND active = 1', [$devId]);
-        $workerId = $worker ? (int)$worker['id'] : null;
         $triggered = now_dt(-(int)round(((int)($e['age_ms'] ?? 0)) / 1000));
         q('UPDATE gateways SET packets = packets + 1 WHERE id = ?', [$gw]);
 
@@ -145,11 +174,14 @@ function c3_ingest(array $r): int
         $open = row('SELECT id FROM alerts WHERE device_id = ? AND type = ? AND status IN ('
                     . placeholders(ACTIVE_STATUSES) . ') ORDER BY id DESC LIMIT 1', [$devId, $kind, ...ACTIVE_STATUSES]);
         if ($open) continue;                         // already open; the hat is just retrying
-        $loc = row('SELECT * FROM locations WHERE device_id = ? ORDER BY time DESC, id DESC LIMIT 1', [$devId]);
+        // the alert carries the position the hat had when it was triggered; otherwise use the latest known one
+        $loc = isset($e['lat'], $e['lon'])
+            ? ['source' => 'gps', 'lat' => (float)$e['lat'], 'lon' => (float)$e['lon'], 'room' => null, 'time' => $triggered]
+            : row('SELECT * FROM locations WHERE device_id = ? ORDER BY time DESC, id DESC LIMIT 1', [$devId]);
         if ($kind === 'sos') {
-            create_alert($devId, $workerId, 'sos', $triggered, $now, $loc);
-        } else {   // falls keep the worker's cancel window, like before
-            create_alert($devId, $workerId, 'fall', $triggered, now_dt((int)$s['fall_cancel_seconds']), $loc, null);
+            create_alert($devId, 'sos', $triggered, $now, $loc);   // immediate: no cancel window
+        } else {   // falls keep the wearer's cancel window, like before
+            create_alert($devId, 'fall', $triggered, now_dt((int)$s['fall_cancel_seconds']), $loc, isset($e['g']) ? (float)$e['g'] : null);
         }
     }
     return $max;

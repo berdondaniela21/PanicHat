@@ -28,27 +28,22 @@ $app = [
     <?php if (in_array($me['role'], STAFF, true)): ?>
       <?= nav_link('monitor.php', 'Monitor') ?>
       <?= nav_link('alerts.php', 'Alerts', ['alert.php'], '<span class="count" id="alertCount"></span>') ?>
-      <?= nav_link('workers.php', 'Workers', ['worker_form.php']) ?>
       <?= nav_link('devices.php', 'Devices', ['device_form.php']) ?>
       <?php
       $more = [['incidents.php', 'Incidents', []], ['voice_test.php', 'Voice', []]];
-      if ($me['role'] === 'admin') {
+      if ($me['role'] === 'supervisor') {
+          $more[] = ['calibrate.php', 'Calibrate hat', []];
           $more[] = ['users.php', 'Accounts', ['user_form.php']];
           $more[] = ['settings.php', 'Settings', []];
           $more[] = ['audit.php', 'Audit log', []];
-          if (SIM_ENABLED) $more[] = ['sim.php', 'Simulator', []];
       }
       $moreOn = false;
-      foreach ($more as [$f, , $also]) { if (in_array($page, array_merge([$f], $also), true)) $moreOn = true; }
+      foreach ($more as [$moreFile, , $also]) { if (in_array($page, array_merge([$moreFile], $also), true)) $moreOn = true; }
       ?>
       <details class="more">
         <summary class="link<?= $moreOn ? ' on' : '' ?>">More ▾</summary>
-        <div class="menu"><?php foreach ($more as [$f, $label, $also]) echo nav_link($f, $label, $also); ?></div>
+        <div class="menu"><?php foreach ($more as [$moreFile, $label, $also]) echo nav_link($moreFile, $label, $also); ?></div>
       </details>
-    <?php else: ?>
-      <?= nav_link('me.php', 'My status') ?>
-      <?= nav_link('me_alerts.php', 'My alerts') ?>
-      <?= nav_link('me_profile.php', 'My profile', ['password.php']) ?>
     <?php endif; ?>
     <span class="spacer"></span>
     <span class="live" id="live">Connecting...</span>

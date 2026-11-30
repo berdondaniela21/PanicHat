@@ -2,11 +2,11 @@
 // lahat ng incidents nandito, pwede mo rin i-search
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/incidents.php';
-$me = require_login('admin', 'supervisor');
+$me = require_login('supervisor', 'worker');
 
 $f = incident_filters();
 $list = incident_search($f, 500);
-$workers = rows('SELECT w.id, w.worker_code, u.name FROM workers w JOIN users u ON u.id = w.user_id ORDER BY u.name');
+$hats = rows('SELECT id FROM devices ORDER BY id');
 $qs = http_build_query($f);
 $sel = fn($k, $v) => (($f[$k] ?? '') === (string)$v) ? 'selected' : '';
 
@@ -23,9 +23,9 @@ require __DIR__ . '/includes/header.php';
 <form class="panel filters" method="get">
   <div><label for="from">From</label><input type="date" id="from" name="from" value="<?= h($f['from'] ?? '') ?>"></div>
   <div><label for="to">To</label><input type="date" id="to" name="to" value="<?= h($f['to'] ?? '') ?>"></div>
-  <div><label for="worker">Worker</label>
-    <select id="worker" name="worker"><option value="">All workers</option>
-      <?php foreach ($workers as $w): ?><option value="<?= $w['id'] ?>" <?= $sel('worker', $w['id']) ?>><?= h($w['name']) ?> (<?= h($w['worker_code']) ?>)</option><?php endforeach; ?>
+  <div><label for="hat">Hat</label>
+    <select id="hat" name="hat"><option value="">All hats</option>
+      <?php foreach ($hats as $h): ?><option value="<?= h($h['id']) ?>" <?= $sel('hat', $h['id']) ?>><?= h($h['id']) ?></option><?php endforeach; ?>
     </select></div>
   <div><label for="type">Type</label>
     <select id="type" name="type"><option value="">All types</option>
@@ -42,13 +42,13 @@ require __DIR__ . '/includes/header.php';
 <div class="panel">
   <p class="muted small"><?= count($list) ?> record<?= count($list) === 1 ? '' : 's' ?><?= count($list) === 500 ? ' (showing the newest 500; narrow the search or export for all)' : '' ?></p>
   <div class="tablewrap"><table>
-    <thead><tr><th>#</th><th>Type</th><th>Worker</th><th>Location</th><th>Triggered</th><th>Acknowledged</th><th>Closed</th><th>Status</th><th>Handler</th></tr></thead>
+    <thead><tr><th>#</th><th>Type</th><th>Hat</th><th>Location</th><th>Triggered</th><th>Acknowledged</th><th>Closed</th><th>Status</th><th>Handler</th></tr></thead>
     <tbody>
     <?php foreach ($list as $a): ?>
       <tr>
         <td><a href="<?= url('alert.php?id=' . $a['id']) ?>"><?= $a['id'] ?></a></td>
         <td><?= h($a['type_label']) ?></td>
-        <td><?= h($a['worker_name']) ?> <span class="muted small"><?= h($a['worker_code']) ?></span></td>
+        <td class="mono"><?= h($a['device_id']) ?></td>
         <td><?= h($a['location']) ?></td>
         <td><?= fmt_dt($a['triggered_at']) ?></td>
         <td><?= fmt_dt($a['acknowledged_at']) ?><?= $a['ack_name'] ? '<div class="muted small">' . h($a['ack_name']) . '</div>' : '' ?></td>

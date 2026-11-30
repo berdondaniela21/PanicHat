@@ -1,4 +1,4 @@
-# One command: docker compose up --build   ->   http://localhost:8080   (admin / admin1234)
+# One command: docker compose up --build   ->   http://localhost:8080   (supervisor / super1234)
 services:
   web:
     build: .
@@ -9,8 +9,7 @@ services:
       DB_USER: panic
       DB_PASS: panic
       BASE_URL: ""
-      AUTO_DEMO: "true"          # loads demo accounts/workers the first time
-      SIM_ENABLED: "true"        # fake-hat simulator for admins
+      AUTO_DEMO: "true"          # loads demo accounts/hats the first time
       APP_TIMEZONE: Asia/Singapore
       # C3 gateway on the PanicHat Wi-Fi. Unreachable in Codespaces, which is fine: the simulator still works.
       # Set C3_URL= (empty) in a .env file to switch the gateway link off completely.

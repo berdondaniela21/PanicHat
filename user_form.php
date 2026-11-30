@@ -1,14 +1,14 @@
 <?php
-// admin lang: gumawa or mag-edit ng supervisor/admin account
+// supervisor lang: gumawa or mag-edit ng supervisor/worker account
 require __DIR__ . '/includes/bootstrap.php';
-$me = require_login('admin');
+$me = require_login('supervisor');
 
 $target = null;
 if (isset($_GET['id'])) {
-    $target = row("SELECT * FROM users WHERE id = ? AND role IN ('admin', 'supervisor')", [(int)$_GET['id']]);
+    $target = row("SELECT * FROM users WHERE id = ? AND role IN ('supervisor', 'worker')", [(int)$_GET['id']]);
     if (!$target) redirect('users.php');
 }
-$f = $target ?: ['name' => '', 'username' => '', 'role' => 'supervisor'];
+$f = $target ?: ['name' => '', 'username' => '', 'role' => 'worker'];
 
 if (is_post()) {
     $f['name'] = input('name');
@@ -17,12 +17,12 @@ if (is_post()) {
     $pw = $_POST['password'] ?? '';
     $errors = [];
     if (!$f['name']) $errors[] = 'Name is required.';
-    if (!in_array($f['role'], STAFF, true)) $errors[] = 'Role must be admin or supervisor.';
+    if (!in_array($f['role'], STAFF, true)) $errors[] = 'Role must be supervisor or worker.';
     if (!$target && !valid_id($f['username'])) $errors[] = 'Username must be 1-32 letters, digits, dot, dash or underscore.';
     if ((!$target || $pw !== '') && ($p = password_problem($pw))) $errors[] = $p;
-    if ($target && $target['role'] === 'admin' && $f['role'] !== 'admin'
-        && !val("SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1 AND id != ?", [$target['id']])) {
-        $errors[] = 'You cannot demote the last active admin.';
+    if ($target && $target['role'] === 'supervisor' && $f['role'] !== 'supervisor'
+        && !val("SELECT COUNT(*) FROM users WHERE role = 'supervisor' AND active = 1 AND id != ?", [$target['id']])) {
+        $errors[] = 'You cannot demote the last active supervisor.';
     }
     if (!$errors) {
         try {
@@ -53,7 +53,7 @@ if (is_post()) {
 $title = $target ? 'Edit account' : 'New account';
 require __DIR__ . '/includes/header.php';
 ?>
-<h1><?= $target ? 'Edit account ' . h($target['username']) : 'New supervisor / admin account' ?></h1>
+<h1><?= $target ? 'Edit account ' . h($target['username']) : 'New supervisor / worker account' ?></h1>
 <form class="panel" method="post" style="max-width:640px">
   <?= csrf_field() ?>
   <div class="formgrid">
@@ -63,8 +63,8 @@ require __DIR__ . '/includes/header.php';
       <?php else: ?><input type="text" id="username" name="username" value="<?= h($f['username']) ?>" required><?php endif; ?></div>
     <div><label for="role">Role</label>
       <select id="role" name="role">
-        <option value="supervisor" <?= $f['role'] !== 'admin' ? 'selected' : '' ?>>Supervisor - monitors workers, handles alerts</option>
-        <option value="admin" <?= $f['role'] === 'admin' ? 'selected' : '' ?>>Admin - full control</option>
+        <option value="worker" <?= $f['role'] !== 'supervisor' ? 'selected' : '' ?>>Worker - monitors hats, handles alerts</option>
+        <option value="supervisor" <?= $f['role'] === 'supervisor' ? 'selected' : '' ?>>Supervisor - full control</option>
       </select></div>
     <div><label for="password"><?= $target ? 'Reset password (leave blank to keep)' : 'Temporary password (8+ characters)' ?></label>
       <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" <?= $target ? '' : 'required' ?>></div>

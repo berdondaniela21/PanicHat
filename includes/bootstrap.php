@@ -10,9 +10,9 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/alerts.php';
 require_once __DIR__ . '/status.php';
 require_once __DIR__ . '/ingest.php';
+require_once __DIR__ . '/nodes.php';
 require_once __DIR__ . '/c3.php';
 require_once __DIR__ . '/tick.php';
-require_once __DIR__ . '/sim.php';
 
 if (PHP_SAPI !== 'cli') {
     session_set_cookie_params(['lifetime' => 0, 'path' => BASE_URL . '/', 'httponly' => true, 'samesite' => 'Lax']);

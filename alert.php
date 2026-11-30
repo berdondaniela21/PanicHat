@@ -1,7 +1,7 @@
 <?php
 // dito makikita yung isang alert and lahat ng info about it (buttons, timeline, escalations, notes)
 require __DIR__ . '/includes/bootstrap.php';
-$me = require_login('admin', 'supervisor');
+$me = require_login('supervisor', 'worker');
 
 $row = get_alert((int)($_GET['id'] ?? 0));
 if (!$row) {
@@ -27,8 +27,7 @@ require __DIR__ . '/includes/header.php';
     <div class="panel">
       <h2>Details</h2>
       <dl class="kv">
-        <dt>Worker</dt><dd><b><?= h($a['worker_name']) ?></b> <?= $a['worker_code'] ? '(' . h($a['worker_code']) . ', ' . h(WORKER_TYPES[$a['worker_type']] ?? $a['worker_type']) . ')' : '' ?></dd>
-        <dt>Device</dt><dd class="mono"><?= h($a['device_id']) ?></dd>
+        <dt>Hat</dt><dd class="mono"><?= h($a['device_id']) ?></dd>
         <dt>Type</dt><dd><?= h($a['type_label']) ?><?= $a['impact_g'] ? sprintf(' · peak impact %.1f g', $a['impact_g']) : '' ?></dd>
         <dt>Location</dt><dd><?= h($a['location']) ?><?= $a['loc_time'] ? ' <span class="muted small">reported ' . fmt_dt($a['loc_time']) . '</span>' : '' ?></dd>
         <dt>Triggered</dt><dd><?= fmt_dt($a['triggered_at']) ?></dd>
@@ -38,7 +37,7 @@ require __DIR__ . '/includes/header.php';
         <dt>Escalated</dt><dd><?= fmt_dt($a['escalated_at']) ?></dd>
         <dt>Closed</dt><dd><?= fmt_dt($a['resolved_at']) ?><?= $a['resolved_name'] ? ' by ' . h($a['resolved_name']) : '' ?></dd>
         <dt>Handled by</dt><dd><?= h($a['handler_name'] ?: '-') ?></dd>
-        <dt>Worker "I'm OK"</dt><dd><?= fmt_dt($a['worker_ok_at']) ?></dd>
+        <dt>Wearer "I'm OK"</dt><dd><?= fmt_dt($a['worker_ok_at']) ?></dd>
       </dl>
     </div>
     <div class="panel">

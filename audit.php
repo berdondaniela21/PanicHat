@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
-$me = require_login('admin');
+$me = require_login('supervisor');
 
 $search = trim($_GET['q'] ?? '');
 $list = $search
@@ -18,7 +18,7 @@ require __DIR__ . '/includes/header.php';
   <?php if ($search): ?><a class="btn" href="<?= url('audit.php') ?>">Clear</a><?php endif; ?>
 </form>
 <div class="panel tablewrap">
-  <p class="muted small">Newest 500 entries. Logins, account and hat changes, settings, alert actions, exports, backups and every view of worker locations are recorded.</p>
+  <p class="muted small">Newest 500 entries. Logins, account and hat changes, settings, alert actions, exports, backups and every view of the live monitor are recorded.</p>
   <table>
     <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Detail</th><th>IP</th></tr></thead>
     <tbody>
