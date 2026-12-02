@@ -74,7 +74,7 @@ require __DIR__ . '/includes/header.php';
 <script src="<?= url('assets/voice-test.js') ?>"></script>
 <script src="<?= url('assets/voice-listen.js') ?>"></script>
 <script>
-document.getElementById('buzzBtn'.addEventListener('click', async () => {
+document.getElementById('buzzBtn').addEventListener('click', async () => {
   const m = document.getElementById('buzzMsg'); m.textContent = 'Sending…';
   try {
     const r = await fetch(APP.base + '/api/misc.php?do=buzz', { method: 'POST', headers: { 'X-CSRF-Token': APP.csrf }, credentials: 'same-origin', body: '{}' });

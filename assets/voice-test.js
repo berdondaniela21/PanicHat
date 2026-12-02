@@ -101,7 +101,7 @@
     try {
       const constraints = { audio: {
         deviceId: micSelect.value ? { exact: micSelect.value } : undefined,
-        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true
+        channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false
       }};
       stream = await navigator.mediaDevices.getUserMedia(constraints);
       await loadMics();

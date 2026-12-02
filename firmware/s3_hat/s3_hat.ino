@@ -38,6 +38,7 @@
 #include <Preferences.h>
 #include <TinyGPSPlus.h>
 #include "driver/i2s_std.h"
+#include "esp_idf_version.h"
 
 // ---------------- settings ----------------
 static const char* HAT_ID    = "HAT-01";
@@ -108,6 +109,11 @@ uint32_t fixAt = 0;            // millis() of the last valid fix, 0 = never
 
 struct Pending { bool active; char type[8]; String frame; uint32_t ctr; uint32_t lastSend; uint8_t tries; };
 Pending pend = {false, "", "", 0, 0, 0};
+
+// Btn must be declared before any function that uses it: the Arduino IDE puts its auto-generated
+// prototypes above the first function, so a struct defined further down is unknown there.
+struct Btn { uint8_t pin; bool stable; bool lastRaw; uint32_t changed; };
+int readBtn(Btn& b, uint32_t now);
 
 // ---------------- vibration (non-blocking) ----------------
 uint8_t vibLeft = 0; bool vibOn = false; uint32_t vibT = 0; uint16_t vibOnMs = 0, vibOffMs = 0;
@@ -392,6 +398,14 @@ void pollLora() {
 // =====================================================================================
 void setupSpeaker() {
   i2s_chan_config_t chanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  chanCfg.dma_desc_num = 8;
+  chanCfg.dma_frame_num = 480;       // 8 x 480 frames = 240 ms of cushion against Wi-Fi jitter
+  // When the data runs out, play silence instead of replaying the last buffer (that sounds like static).
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0)
+  chanCfg.auto_clear_after_cb = true;
+#else
+  chanCfg.auto_clear = true;
+#endif
   ESP_ERROR_CHECK(i2s_new_channel(&chanCfg, &spkHandle, nullptr));
   i2s_std_config_t cfg = {
     .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(SAMPLE_RATE),
@@ -433,7 +447,9 @@ void micStreamTick() {
   static int32_t raw[256];
   static int16_t pcm[256];
   size_t got = 0;
-  if (i2s_channel_read(micHandle, raw, sizeof(raw), &got, 10) != ESP_OK || got == 0) return;
+  // A read that times out still returns the samples it did get: keep them (throwing them away chops the audio).
+  i2s_channel_read(micHandle, raw, sizeof(raw), &got, 30);
+  if (got < sizeof(int32_t)) return;
   size_t n = got / sizeof(int32_t);
   for (size_t i = 0; i < n; i++) {
     int32_t v = raw[i] >> MIC_SHIFT;
@@ -447,11 +463,14 @@ void onWsIn(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
   else if (type == WStype_DISCONNECTED) Serial.printf("Voice in: supervisor disconnected (client %u)\n", num);
   else if (type == WStype_BIN) {
     if (!spkHandle || length < 2 || pttActive) return;     // muted while the worker is talking
-    const int16_t* mono = reinterpret_cast<const int16_t*>(payload);
     size_t samples = length / sizeof(int16_t);
     static int16_t stereo[4096];
     if (samples > 2048) samples = 2048;
-    for (size_t i = 0; i < samples; i++) { stereo[i * 2] = mono[i]; stereo[i * 2 + 1] = mono[i]; }
+    for (size_t i = 0; i < samples; i++) {
+      int16_t v;
+      memcpy(&v, payload + i * sizeof(int16_t), sizeof(v));     // payload may not be 2-byte aligned
+      stereo[i * 2] = v; stereo[i * 2 + 1] = v;
+    }
     size_t written = 0;
     i2s_channel_write(spkHandle, stereo, samples * 2 * sizeof(int16_t), &written, portMAX_DELAY);
   }
@@ -462,10 +481,57 @@ void onWsMic(uint8_t num, WStype_t type, uint8_t*, size_t) {
   else if (type == WStype_DISCONNECTED) Serial.printf("Mic: site stopped listening (client %u)\n", num);
 }
 
+// ---- hardware self-tests (Serial: T = speaker tone, M = microphone level) ----
+void speakerTest() {
+  if (!spkHandle) { Serial.println("Speaker not initialised"); return; }
+  Serial.println("Speaker test: 1 s tone at 440 Hz. A clean tone = amp and wiring are fine. Static = check BCLK/LRC/DIN wiring and amp power.");
+  static int16_t buf[512];                       // 256 stereo frames
+  float phase = 0;
+  const float step = 2.0f * 3.14159265f * 440.0f / (float)SAMPLE_RATE;
+  for (int blk = 0; blk < 63; blk++) {           // 63 x 256 frames = about 1 s at 16 kHz
+    for (int i = 0; i < 256; i++) {
+      int16_t v = (int16_t)(sinf(phase) * 6000);
+      phase += step; if (phase > 6.2831853f) phase -= 6.2831853f;
+      buf[i * 2] = v; buf[i * 2 + 1] = v;
+    }
+    size_t w = 0;
+    i2s_channel_write(spkHandle, buf, sizeof(buf), &w, 1000);
+  }
+  Serial.println("Speaker test done.");
+}
+
+void micTest() {
+  if (!micHandle) { Serial.println("Mic not initialised"); return; }
+  if (pttActive) { Serial.println("Release PTT first"); return; }
+  Serial.println("Mic test (3 s): talk or clap next to the INMP441. Numbers are 16-bit sample levels.");
+  micEnable(true);
+  static int32_t raw[256];
+  uint32_t t0 = millis(), lastPrint = t0;
+  int32_t peak = 0; int64_t sum = 0; uint32_t cnt = 0;
+  while (millis() - t0 < 3000) {
+    size_t got = 0;
+    i2s_channel_read(micHandle, raw, sizeof(raw), &got, 30);
+    size_t n = got / sizeof(int32_t);
+    for (size_t i = 0; i < n; i++) {
+      int32_t v = raw[i] >> MIC_SHIFT;
+      if (v > 32767) v = 32767;
+      if (v < -32768) v = -32768;
+      int32_t a = v < 0 ? -v : v;
+      if (a > peak) peak = a;
+      sum += a; cnt++;
+    }
+    if (millis() - lastPrint >= 500) {
+      Serial.printf("  peak %ld  average %ld  first raw sample 0x%08lX\n", (long)peak, cnt ? (long)(sum / (int64_t)cnt) : 0L, (unsigned long)raw[0]);
+      peak = 0; sum = 0; cnt = 0; lastPrint = millis();
+    }
+  }
+  micEnable(false);
+  Serial.println("Mic test done. Numbers move when you talk = mic works. Always 0 = no data: check SD->GPIO21, SCK->GPIO7, WS->GPIO16, L/R->GND, VDD->3.3V.");
+}
+
 // =====================================================================================
 //  Buttons
 // =====================================================================================
-struct Btn { uint8_t pin; bool stable; bool lastRaw; uint32_t changed; };
 Btn btnSos = {PIN_SOS, HIGH, HIGH, 0}, btnPtt = {PIN_PTT, HIGH, HIGH, 0};
 
 // returns -1 on press, +1 on release, 0 otherwise (active low, 40 ms debounce)
@@ -549,6 +615,7 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);                  // modem sleep delivers packets in bursts, which breaks up streamed audio
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.print("Joining Wi-Fi \"PanicHat\"");
@@ -559,7 +626,7 @@ void setup() {
   else Serial.println("Not connected yet - will keep trying. LoRa still works.");
 
   udp.begin(HAT_PORT);
-  Serial.println("Hat ready. Serial: C calibrate | D debug stream | S test SOS | F test FALL | G GPS | R status");
+  Serial.println("Hat ready. Serial: C calibrate | D debug stream | S test SOS | F test FALL | T speaker tone | M mic level | G GPS | R status");
   printStatus();
 }
 
@@ -624,6 +691,8 @@ void loop() {
     else if (c == 'D') { debugStream = !debugStream; Serial.println(debugStream ? "debug stream on" : "debug stream off"); }
     else if (c == 'S') startAlert("SOS");
     else if (c == 'F') { startAlert("FALL", 9.9f); fallCancelUntil = now + FALL_CANCEL_MS; }
+    else if (c == 'T') speakerTest();
+    else if (c == 'M') micTest();
     else if (c == 'G') printStatus();
     else if (c == 'R') printStatus();
   }
